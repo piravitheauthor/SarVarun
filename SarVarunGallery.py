@@ -17,13 +17,27 @@ st.markdown(
         width: 100% !important;
         height: 220px !important;
         object-fit: cover !important;
-        object-position: 50% 20% !important;
+        object-position: 50% 25% !important;
         border-radius: 8px !important;
+    }
+
+    @media (max-width: 600px) {
+        div[data-testid="stImage"] {
+            height: auto !important;
+            aspect-ratio: 1 / 1 !important;
+        }
+        div[data-testid="stImage"] > img {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+            object-position: 50% 35% !important;
+        }
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
+
 
 st.title("SarVarun Photo Finder")
 
