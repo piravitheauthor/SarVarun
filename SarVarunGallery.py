@@ -139,7 +139,7 @@ else:
     with ctrl1:
         search_q = st.text_input("Search by name or face ID", placeholder="e.g. Sarvari or face_009").strip().lower()
     with ctrl2:
-        min_photos = st.slider("Minimum photos per person", min_value=1, max_value=20, value=2)
+        min_photos = st.slider("Minimum photos per person", min_value=1, max_value=20, value=1)
 
     filtered = []
     for fid, info in valid_faces.items():
