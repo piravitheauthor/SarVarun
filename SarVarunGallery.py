@@ -17,10 +17,9 @@ st.markdown(
         width: 100% !important;
         height: 220px !important;
         object-fit: cover !important;
-        object-position: 50% 25% !important;
+        object-position: 50% 20% !important;
         border-radius: 8px !important;
     }
-
     @media (max-width: 600px) {
         div[data-testid="stImage"] {
             height: auto !important;
@@ -38,12 +37,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-
 st.title("SarVarun Photo Finder")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-INDEX_FILE = os.path.join(BASE_DIR, "face_index.json")
+CURATED_INDEX = os.path.join(BASE_DIR, "face_index_curated.json")
+DEFAULT_INDEX = os.path.join(BASE_DIR, "face_index.json")
+INDEX_FILE = CURATED_INDEX if os.path.exists(CURATED_INDEX) else DEFAULT_INDEX
+NAMES_FILE = os.path.join(BASE_DIR, "face_names.json")
+
 COLS_PER_ROW = 8
+PAGE_SIZE = 32
 PHOTOS_PER_ROW = 4
 
 
@@ -62,13 +65,14 @@ def resolve_sample_path(sample_crop: str | None) -> str | None:
 
 
 @st.cache_data
-def load_index(path: str):
+def load_json(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-data = load_index(INDEX_FILE)
+data = load_json(INDEX_FILE)
 faces = data.get("faces", {})
+names_map = load_json(NAMES_FILE) if os.path.exists(NAMES_FILE) else {}
 
 valid_faces = {}
 for fid, info in faces.items():
@@ -76,26 +80,47 @@ for fid, info in faces.items():
     if resolved:
         copied = dict(info)
         copied["_resolved_crop"] = resolved
+        copied["_display_name"] = str(names_map.get(fid, "")).strip()
         valid_faces[fid] = copied
 
+query_face = st.query_params.get("face")
 if "selected_face" not in st.session_state:
-    st.session_state.selected_face = None
+    st.session_state.selected_face = query_face if query_face in valid_faces else None
+elif query_face in valid_faces and st.session_state.selected_face != query_face:
+    st.session_state.selected_face = query_face
 
+import streamlit.components.v1 as components
 # --- View 1: Selected Person's Photos ---
 if st.session_state.selected_face and st.session_state.selected_face in valid_faces:
     fid = st.session_state.selected_face
+    if st.session_state.get("_last_scrolled_face") != fid:
+        components.html(
+            """
+            <script>
+                window.parent.document.querySelector('section.main')?.scrollTo({top: 0, behavior: 'instant'});
+                window.parent.scrollTo(0, 0);
+            </script>
+            """,
+            height=1,
+        )
+        st.session_state["_last_scrolled_face"] = fid
     info = valid_faces[fid]
     urls = info.get("urls", [])
+    label = info["_display_name"] or fid
 
     top_col1, top_col2 = st.columns([1, 6])
     with top_col1:
         if st.button("← Back to All Faces"):
+            st.session_state.pop("_last_scrolled_face", None)
             st.session_state.selected_face = None
+            if "face" in st.query_params:
+                del st.query_params["face"]
             st.rerun()
         st.image(info["_resolved_crop"], width="stretch")
+
     with top_col2:
-        st.subheader(f"{fid} — {len(urls)} photos")
-        st.caption("Click any link below to open the original wfolio photo.")
+        st.subheader(f"{label} ({fid}) — {len(urls)} photos")
+        st.caption("Copy the browser URL to share this person directly. Use 'Open in wfolio' to view in the album.")
 
     st.divider()
 
@@ -106,22 +131,56 @@ if st.session_state.selected_face and st.session_state.selected_face in valid_fa
                 st.image(url, width="stretch")
                 st.link_button("Open in wfolio", url, width="stretch")
 
-# --- View 2: Grid of All Face Thumbnails ---
+# --- View 2: Paginated Grid of All Face Thumbnails ---
 else:
-    st.write(f"Click a person below to see all photos they appear in ({len(valid_faces)} people found).")
-    min_photos = st.slider("Minimum photos per person", min_value=1, max_value=20, value=1)
+    st.write(f"Click a person to view their photos ({len(valid_faces)} faces in {os.path.basename(INDEX_FILE)}).")
 
-    filtered = [
-        (fid, info)
-        for fid, info in valid_faces.items()
-        if info.get("photo_count", 0) >= min_photos
-    ]
+    ctrl1, ctrl2 = st.columns([2, 1])
+    with ctrl1:
+        search_q = st.text_input("Search by name or face ID", placeholder="e.g. Sarvari or face_009").strip().lower()
+    with ctrl2:
+        min_photos = st.slider("Minimum photos per person", min_value=1, max_value=20, value=2)
 
-    for i in range(0, len(filtered), COLS_PER_ROW):
+    filtered = []
+    for fid, info in valid_faces.items():
+        count = info.get("photo_count", len(info.get("urls", [])))
+        if count < min_photos:
+            continue
+        disp = info["_display_name"].lower()
+        if search_q and search_q not in fid.lower() and search_q not in disp:
+            continue
+        filtered.append((fid, info))
+
+    total_pages = max(1, (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = int(st.session_state.get("page", 1))
+    page = max(1, min(page, total_pages))
+
+    nav1, nav2, nav3 = st.columns([1, 2, 1])
+    with nav1:
+        if st.button("← Previous", disabled=(page <= 1), width="stretch"):
+            st.session_state.page = page - 1
+            st.rerun()
+    with nav2:
+        st.markdown(
+            f"<div style='text-align:center;padding-top:6px;'>Page {page} of {total_pages} ({len(filtered)} matches)</div>",
+            unsafe_allow_html=True,
+        )
+    with nav3:
+        if st.button("Next →", disabled=(page >= total_pages), width="stretch"):
+            st.session_state.page = page + 1
+            st.rerun()
+
+    start = (page - 1) * PAGE_SIZE
+    page_items = filtered[start : start + PAGE_SIZE]
+
+    for i in range(0, len(page_items), COLS_PER_ROW):
         cols = st.columns(COLS_PER_ROW)
-        for col, (fid, info) in zip(cols, filtered[i : i + COLS_PER_ROW]):
+        for col, (fid, info) in zip(cols, page_items[i : i + COLS_PER_ROW]):
             with col:
                 st.image(info["_resolved_crop"], width="stretch")
-                if st.button(f"{info['photo_count']} pics", key=f"btn_{fid}", width="stretch"):
+                count = info.get("photo_count", len(info.get("urls", [])))
+                caption = info["_display_name"] or fid
+                if st.button(f"{caption} ({count})", key=f"btn_{fid}", width="stretch"):
                     st.session_state.selected_face = fid
+                    st.query_params["face"] = fid
                     st.rerun()
