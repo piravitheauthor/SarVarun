@@ -133,7 +133,8 @@ if st.session_state.selected_face and st.session_state.selected_face in valid_fa
 
 # --- View 2: Paginated Grid of All Face Thumbnails ---
 else:
-    st.write(f"Click a person to view their photos ({len(valid_faces)} faces in {os.path.basename(INDEX_FILE)}).")
+    st.write(f"Click the button below a person's photo to view their photos ({len(valid_faces)} faces in {os.path.basename(INDEX_FILE)}).")
+    st.write(f":red[**If you know the name of any person, who is as yet unnamed, let me know their face id (face_xxx) and name and I will add it. If you want the high res image of any particular photo, there is no direct way to get it. But if you click on a pic and send me the URL, I may be able to point out to you where to get it from in the wfolio album.**]")
 
     ctrl1, ctrl2 = st.columns([2, 1])
     with ctrl1:
