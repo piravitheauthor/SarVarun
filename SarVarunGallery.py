@@ -89,10 +89,21 @@ if "selected_face" not in st.session_state:
 elif query_face in valid_faces and st.session_state.selected_face != query_face:
     st.session_state.selected_face = query_face
 
+st.link_button("Open", "app/static/test.html")
+
 import streamlit.components.v1 as components
+DETAIL_PAGE_SIZE = 32
+
 # --- View 1: Selected Person's Photos ---
 if st.session_state.selected_face and st.session_state.selected_face in valid_faces:
     fid = st.session_state.selected_face
+
+    # Reset detail pagination whenever a different face is opened
+    if st.session_state.get("_detail_fid") != fid:
+        st.session_state["_detail_fid"] = fid
+        qp_page = st.query_params.get("photo_page")
+        st.session_state["detail_page"] = int(qp_page) if (qp_page and qp_page.isdigit()) else 1
+
     if st.session_state.get("_last_scrolled_face") != fid:
         components.html(
             """
@@ -104,6 +115,7 @@ if st.session_state.selected_face and st.session_state.selected_face in valid_fa
             height=1,
         )
         st.session_state["_last_scrolled_face"] = fid
+
     info = valid_faces[fid]
     urls = info.get("urls", [])
     label = info["_display_name"] or fid
@@ -112,24 +124,93 @@ if st.session_state.selected_face and st.session_state.selected_face in valid_fa
     with top_col1:
         if st.button("← Back to All Faces"):
             st.session_state.pop("_last_scrolled_face", None)
+            st.session_state.pop("_detail_fid", None)
+            st.session_state.pop("detail_page", None)
             st.session_state.selected_face = None
-            if "face" in st.query_params:
-                del st.query_params["face"]
+            for k in ("face", "photo_page"):
+                if k in st.query_params:
+                    del st.query_params[k]
             st.rerun()
         st.image(info["_resolved_crop"], width="stretch")
-
     with top_col2:
         st.subheader(f"{label} ({fid}) — {len(urls)} photos")
         st.caption("Copy the browser URL to share this person directly. Use 'Open in wfolio' to view in the album.")
 
     st.divider()
 
-    for i in range(0, len(urls), PHOTOS_PER_ROW):
+    total_photo_pages = max(1, (len(urls) + DETAIL_PAGE_SIZE - 1) // DETAIL_PAGE_SIZE)
+    detail_page = max(1, min(int(st.session_state.get("detail_page", 1)), total_photo_pages))
+
+    if len(urls) > DETAIL_PAGE_SIZE:
+        pnav1, pnav2, pnav3 = st.columns([1, 2, 1])
+        with pnav1:
+            if st.button("← Prev Photos", disabled=(detail_page <= 1), key="detail_prev", width="stretch"):
+                st.session_state["detail_page"] = detail_page - 1
+                st.query_params["photo_page"] = str(detail_page - 1)
+                st.session_state.pop("_last_scrolled_face", None)
+                st.rerun()
+        with pnav2:
+            st.markdown(
+                f"<div style='text-align:center;padding-top:6px;'>Photos Page {detail_page} of {total_photo_pages} ({len(urls)} total)</div>",
+                unsafe_allow_html=True,
+            )
+        with pnav3:
+            if st.button("Next Photos →", disabled=(detail_page >= total_photo_pages), key="detail_next", width="stretch"):
+                st.session_state["detail_page"] = detail_page + 1
+                st.query_params["photo_page"] = str(detail_page + 1)
+                st.session_state.pop("_last_scrolled_face", None)
+                st.rerun()
+
+    start_idx = (detail_page - 1) * DETAIL_PAGE_SIZE
+    page_urls = urls[start_idx : start_idx + DETAIL_PAGE_SIZE]
+
+    for i in range(0, len(page_urls), PHOTOS_PER_ROW):
         cols = st.columns(PHOTOS_PER_ROW)
-        for col, url in zip(cols, urls[i : i + PHOTOS_PER_ROW]):
+        for col, url in zip(cols, page_urls[i : i + PHOTOS_PER_ROW]):
             with col:
                 st.image(url, width="stretch")
                 st.link_button("Open in wfolio", url, width="stretch")
+
+## --- View 1: Selected Person's Photos ---
+#if st.session_state.selected_face and st.session_state.selected_face in valid_faces:
+    #fid = st.session_state.selected_face
+    #if st.session_state.get("_last_scrolled_face") != fid:
+        #components.html(
+            #"""
+            #<script>
+                #window.parent.document.querySelector('section.main')?.scrollTo({top: 0, behavior: 'instant'});
+                #window.parent.scrollTo(0, 0);
+            #</script>
+            #""",
+            #height=1,
+        #)
+        #st.session_state["_last_scrolled_face"] = fid
+    #info = valid_faces[fid]
+    #urls = info.get("urls", [])
+    #label = info["_display_name"] or fid
+#
+    #top_col1, top_col2 = st.columns([1, 6])
+    #with top_col1:
+        #if st.button("← Back to All Faces"):
+            #st.session_state.pop("_last_scrolled_face", None)
+            #st.session_state.selected_face = None
+            #if "face" in st.query_params:
+                #del st.query_params["face"]
+            #st.rerun()
+        #st.image(info["_resolved_crop"], width="stretch")
+#
+    #with top_col2:
+        #st.subheader(f"{label} ({fid}) — {len(urls)} photos")
+        #st.caption("Copy the browser URL to share this person directly. Use 'Open in wfolio' to view in the album.")
+#
+    #st.divider()
+#
+    #for i in range(0, len(urls), PHOTOS_PER_ROW):
+        #cols = st.columns(PHOTOS_PER_ROW)
+        #for col, url in zip(cols, urls[i : i + PHOTOS_PER_ROW]):
+            #with col:
+                #st.image(url, width="stretch")
+                #st.link_button("Open in wfolio", url, width="stretch")
 
 # --- View 2: Paginated Grid of All Face Thumbnails ---
 else:
